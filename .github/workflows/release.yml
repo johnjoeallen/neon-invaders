@@ -1,0 +1,40 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish Windows release
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Package release ZIP
+        shell: pwsh
+        run: |
+          $package = "neon-invaders-${{ github.ref_name }}-windows-x86_64"
+          $staging = Join-Path $env:RUNNER_TEMP $package
+          New-Item -ItemType Directory -Path $staging | Out-Null
+          Copy-Item target/release/invaders.exe $staging
+          Copy-Item README.md, LICENSE $staging
+          Compress-Archive -Path $staging -DestinationPath "$package.zip"
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: neon-invaders-${{ github.ref_name }}-windows-x86_64.zip
