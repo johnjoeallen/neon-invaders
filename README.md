@@ -2,8 +2,6 @@
   <img src="assets/neon-invaders-logo.svg" alt="Neon Invaders" width="900">
 </p>
 
-# Neon Invaders
-
 Neon Invaders is a modernized Space Invaders-style arcade shooter written in Rust with `macroquad`. It keeps the classic loop intact while adding smoother motion, colorful alien variants, destructible bunkers, particles, screen shake, a drifting starfield, local profile saving, and title / wave / game-over transitions.
 
 ## Features
