@@ -984,30 +984,27 @@ impl GameApp {
                 );
                 draw_holo_frame(
                     ox + config::WINDOW_WIDTH * 0.5 - 470.0,
-                    oy + 126.0,
+                    oy + 88.0,
                     940.0,
-                    660.0,
+                    716.0,
                     config::ACCENT_A,
                 );
-                arcade_title(
-                    "NEON INVADERS",
+                draw_title_logo(
                     ox + config::WINDOW_WIDTH * 0.5,
-                    oy + 218.0,
-                    90.0,
-                    config::ACCENT_A,
-                    true,
+                    oy + 118.0,
+                    self.state_timer,
                 );
                 arcade_text_centered(
                     "Classic invasion. Modern arcade energy.",
                     ox + config::WINDOW_WIDTH * 0.5,
-                    oy + 286.0,
+                    oy + 322.0,
                     24.0,
                     config::ACCENT_C,
                 );
                 if self.entering_name {
                     draw_hud_card(
                         ox + config::WINDOW_WIDTH * 0.5 - 300.0,
-                        oy + 356.0,
+                        oy + 370.0,
                         600.0,
                         168.0,
                         config::ACCENT_A,
@@ -1022,21 +1019,21 @@ impl GameApp {
                     arcade_text_centered(
                         &format!("{}_", self.name_input.to_uppercase()),
                         ox + config::WINDOW_WIDTH * 0.5,
-                        oy + 454.0,
+                        oy + 468.0,
                         34.0,
                         config::ACCENT_C,
                     );
                     arcade_text_centered(
                         "Type name, then press Enter",
                         ox + config::WINDOW_WIDTH * 0.5,
-                        oy + 496.0,
+                        oy + 510.0,
                         22.0,
                         config::HUD_COLOR,
                     );
                 } else {
                     draw_hud_card(
                         ox + config::WINDOW_WIDTH * 0.5 - 352.0,
-                        oy + 334.0,
+                        oy + 350.0,
                         704.0,
                         250.0,
                         config::ACCENT_B,
@@ -1044,12 +1041,12 @@ impl GameApp {
                     arcade_text_centered(
                         "SELECT PILOT",
                         ox + config::WINDOW_WIDTH * 0.5,
-                        oy + 388.0,
+                        oy + 404.0,
                         28.0,
                         config::ACCENT_B,
                     );
                     for (i, profile) in self.profiles.iter().take(6).enumerate() {
-                        let y = oy + 432.0 + i as f32 * 32.0;
+                        let y = oy + 448.0 + i as f32 * 32.0;
                         let selected = i == self.current_player_idx;
                         arcade_text_centered(
                             &format!(
@@ -1071,7 +1068,7 @@ impl GameApp {
                         arcade_text_centered(
                             &format!("BEST {:06}", profile.high_score),
                             ox + config::WINDOW_WIDTH * 0.5,
-                            oy + 618.0,
+                            oy + 634.0,
                             22.0,
                             config::ACCENT_C,
                         );
@@ -1079,21 +1076,21 @@ impl GameApp {
                     arcade_text_centered(
                         "Up/Down: Select Pilot    N: New Pilot",
                         ox + config::WINDOW_WIDTH * 0.5,
-                        oy + 654.0,
+                        oy + 670.0,
                         20.0,
                         config::HUD_COLOR,
                     );
                     arcade_text_centered(
                         "Move: A / D or Left / Right    Shot: Space    Bomb: Up    Quit: Esc",
                         ox + config::WINDOW_WIDTH * 0.5,
-                        oy + 694.0,
+                        oy + 710.0,
                         20.0,
                         config::HUD_COLOR,
                     );
                     arcade_text_centered(
                         "Press Space to Start",
                         ox + config::WINDOW_WIDTH * 0.5,
-                        oy + 748.0 + self.state_timer.sin() * 8.0,
+                        oy + 764.0 + self.state_timer.sin() * 8.0,
                         32.0,
                         config::ACCENT_C,
                     );
@@ -3455,6 +3452,54 @@ fn draw_glow_circle(x: f32, y: f32, radius: f32, color: Color) {
         radius * 0.6,
         Color::new(color.r, color.g, color.b, color.a * 0.28),
     );
+}
+
+fn draw_title_logo(x: f32, y: f32, time: f32) {
+    let width = 820.0;
+    let left = x - width * 0.5;
+    let pulse = 0.5 + time.sin() * 0.5;
+    let cyan_glow = Color::new(
+        config::ACCENT_A.r,
+        config::ACCENT_A.g,
+        config::ACCENT_A.b,
+        0.18 + pulse * 0.12,
+    );
+    let pink_glow = Color::new(
+        config::ACCENT_B.r,
+        config::ACCENT_B.g,
+        config::ACCENT_B.b,
+        0.16 + pulse * 0.1,
+    );
+
+    draw_glow_circle(left + 42.0, y + 78.0, 54.0, cyan_glow);
+    draw_glow_circle(left + width - 42.0, y + 78.0, 54.0, pink_glow);
+    draw_line(
+        left,
+        y + 14.0,
+        left + width,
+        y + 14.0,
+        3.0,
+        config::ACCENT_A,
+    );
+    draw_line(
+        left + 92.0,
+        y + 184.0,
+        left + width - 92.0,
+        y + 184.0,
+        3.0,
+        config::ACCENT_B,
+    );
+    draw_rectangle(left + 18.0, y + 8.0, 112.0, 12.0, config::ACCENT_A);
+    draw_rectangle(
+        left + width - 130.0,
+        y + 178.0,
+        112.0,
+        12.0,
+        config::ACCENT_B,
+    );
+
+    arcade_title("NEON", x, y + 90.0, 118.0, config::ACCENT_A, true);
+    arcade_title("INVADERS", x, y + 172.0, 92.0, config::ACCENT_B, true);
 }
 
 fn arcade_text(text: &str, x: f32, y: f32, font_size: f32, color: Color, centered: bool) {
