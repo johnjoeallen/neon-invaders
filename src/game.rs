@@ -1,9 +1,14 @@
 use crate::audio::SoundBank;
 use crate::config;
+use crate::look::{self, Kind, Look, Pose, Scene};
 use macroquad::prelude::*;
+use std::f32::consts::PI;
 use std::fs;
 use std::path::PathBuf;
 use std::process;
+
+const ALIEN_UNIT: f32 = 4.8;
+const STAR_APPROACH_RATE: f32 = 6.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ScreenState {
@@ -81,7 +86,6 @@ struct Star {
     pos: Vec2,
     speed: f32,
     radius: f32,
-    alpha: f32,
 }
 
 #[derive(Clone)]
@@ -124,6 +128,7 @@ pub struct GameApp {
     dive_timer: f32,
     sounds: Option<SoundBank>,
     render_target: RenderTarget,
+    look: Look,
 }
 
 impl GameApp {
@@ -172,7 +177,15 @@ impl GameApp {
             pass_count: 0,
             dive_timer: config::ALIEN_DIVE_BASE_INTERVAL,
             sounds: SoundBank::load().await,
-            render_target: render_target(config::WINDOW_WIDTH as u32, config::WINDOW_HEIGHT as u32),
+            look: load_look(),
+            render_target: render_target_ex(
+                config::WINDOW_WIDTH as u32,
+                config::WINDOW_HEIGHT as u32,
+                RenderTargetParams {
+                    sample_count: 4,
+                    depth: false,
+                },
+            ),
         };
         app.render_target.texture.set_filter(FilterMode::Linear);
         if app.profiles.is_empty() {
@@ -264,6 +277,10 @@ impl GameApp {
             process::exit(0);
         }
         self.idle_aliens(dt);
+        if !self.entering_name && is_key_pressed(KeyCode::V) {
+            self.look = self.look.next();
+            save_look(self.look);
+        }
         if self.entering_name {
             while let Some(ch) = get_char_pressed() {
                 if (ch.is_ascii_alphanumeric() || ch == ' ' || ch == '-' || ch == '_')
@@ -686,7 +703,7 @@ impl GameApp {
         );
 
         for bunker in &self.bunkers {
-            bunker.draw(offset);
+            bunker.draw(self.look, offset);
         }
 
         for alien in &self.aliens {
@@ -696,7 +713,7 @@ impl GameApp {
         }
 
         for shot in &self.shots {
-            draw_shot(*shot, offset);
+            draw_shot(self.look, *shot, offset);
         }
 
         self.draw_player(offset);
@@ -953,18 +970,14 @@ impl GameApp {
             false,
         );
         for i in 0..self.lives {
-            let x = ox + config::WINDOW_WIDTH - 184.0 + i as f32 * 28.0;
-            draw_triangle(
-                vec2(x, lives_y - 18.0),
-                vec2(x - 11.0, lives_y + 2.0),
-                vec2(x + 11.0, lives_y + 2.0),
-                config::PLAYER_COLOR,
-            );
-            draw_triangle(
-                vec2(x, lives_y - 14.0),
-                vec2(x - 7.0, lives_y),
-                vec2(x + 7.0, lives_y),
-                mix_color(config::PLAYER_COLOR, WHITE, 0.3),
+            let x = ox + config::WINDOW_WIDTH - 184.0 + i as f32 * 36.0;
+            look::draw_model(
+                self.look,
+                Kind::Fighter,
+                Pose {
+                    yaw: (get_time() as f32 * 2.0 + i as f32 * 0.6).sin() * 0.7,
+                    ..Pose::new(vec2(x, lives_y - 6.0), 2.2)
+                },
             );
         }
     }
@@ -1001,6 +1014,7 @@ impl GameApp {
                     24.0,
                     config::ACCENT_C,
                 );
+                self.draw_title_parade(offset);
                 if self.entering_name {
                     draw_hud_card(
                         ox + config::WINDOW_WIDTH * 0.5 - 300.0,
@@ -1074,7 +1088,10 @@ impl GameApp {
                         );
                     }
                     arcade_text_centered(
-                        "Up/Down: Select Pilot    N: New Pilot",
+                        &format!(
+                            "Up/Down: Select Pilot    N: New Pilot    V: Look ({})",
+                            self.look.name()
+                        ),
                         ox + config::WINDOW_WIDTH * 0.5,
                         oy + 670.0,
                         20.0,
@@ -1310,53 +1327,8 @@ impl GameApp {
             ),
         );
 
-        for (layer, stars) in self.stars.iter().enumerate() {
-            let tint = match layer {
-                0 => WHITE,
-                1 => config::ACCENT_C,
-                _ => WHITE,
-            };
-            for star in stars {
-                let glow = Color::new(tint.r, tint.g, tint.b, star.alpha * 0.12);
-                draw_circle(star.pos.x + ox, star.pos.y + oy, star.radius * 2.1, glow);
-                draw_circle(
-                    star.pos.x + ox,
-                    star.pos.y + oy,
-                    star.radius,
-                    Color::new(tint.r, tint.g, tint.b, star.alpha),
-                );
-            }
-        }
-
-        for x in [140.0, 460.0, 820.0, 1180.0, 1520.0, 1830.0] {
-            draw_rectangle(
-                ox + x,
-                oy,
-                1.5,
-                config::WINDOW_HEIGHT,
-                Color::from_rgba(255, 255, 255, 8),
-            );
-        }
-        for (x, y, w, h, color) in [
-            (86.0, 90.0, 300.0, 2.0, Color::from_rgba(82, 178, 255, 18)),
-            (
-                1450.0,
-                144.0,
-                240.0,
-                2.0,
-                Color::from_rgba(255, 110, 164, 18),
-            ),
-            (1180.0, 88.0, 190.0, 2.0, Color::from_rgba(255, 214, 92, 16)),
-        ] {
-            draw_rectangle(ox + x, oy + y, w, h, color);
-        }
-        draw_rectangle(
-            ox,
-            oy + config::WINDOW_HEIGHT - 240.0,
-            config::WINDOW_WIDTH,
-            240.0,
-            Color::from_rgba(6, 8, 22, 96),
-        );
+        self.draw_starfield(offset);
+        draw_floor_grid(offset);
         draw_glow_circle(
             ox + config::WINDOW_WIDTH * 0.5,
             oy + config::WINDOW_HEIGHT - 118.0,
@@ -1376,172 +1348,96 @@ impl GameApp {
         );
     }
 
+    /// Stars rush out from a vanishing point, growing as they get closer.
+    fn draw_starfield(&self, offset: Vec2) {
+        let vanishing = vec2(config::WINDOW_WIDTH * 0.5, config::WINDOW_HEIGHT * 0.42) + offset;
+        let time = get_time() as f32;
+        let colors = [
+            WHITE,
+            config::ACCENT_A,
+            config::ACCENT_B,
+            config::ACCENT_C,
+            config::PLAYER_COLOR,
+        ];
+        for (layer, stars) in self.stars.iter().enumerate() {
+            for (index, star) in stars.iter().enumerate() {
+                let seed = index * 7 + layer * 3;
+                let near = (star.pos.y / config::WINDOW_HEIGHT).clamp(0.0, 1.0);
+                let angle = star.pos.x / config::WINDOW_WIDTH * PI * 2.0;
+                let dir = Vec2::from_angle(angle);
+                let spread = 300.0 + (seed * 137 % 900) as f32;
+                let at = |depth: f32| vanishing + dir * (30.0 + depth * depth * spread);
+                let pos = at(near);
+                let size = 1.0 + near * star.radius * 1.8;
+                let twinkle = 0.65 + 0.35 * (time * 4.0 + seed as f32).sin();
+                let color = colors[seed % colors.len()];
+                let color = Color::new(color.r, color.g, color.b, near.sqrt() * twinkle);
+                let tail = at((near - 0.025).max(0.0));
+                draw_line(
+                    tail.x,
+                    tail.y,
+                    pos.x,
+                    pos.y,
+                    size * 0.5,
+                    Color::new(color.r, color.g, color.b, color.a * 0.4),
+                );
+                draw_rectangle(pos.x - size * 0.5, pos.y - size * 0.5, size, size, color);
+            }
+        }
+    }
+
     fn draw_player(&self, offset: Vec2) {
         let mut rect = self.player_rect();
         rect.x += offset.x;
         rect.y += offset.y;
-        let flash = self.player.hit_flash;
-        let color = mix_color(config::PLAYER_COLOR, WHITE, flash * 0.65);
-        let glow = Color::new(
-            config::PLAYER_GLOW.r,
-            config::PLAYER_GLOW.g,
-            config::PLAYER_GLOW.b,
-            0.22 + flash * 0.18,
-        );
-        let panel = mix_color(color, WHITE, 0.22);
-        let underside = mix_color(color, BLACK, 0.42);
-        let warm_panel = Color::from_rgba(255, 110, 82, 255);
-        let cool_panel = Color::from_rgba(118, 232, 255, 255);
-        let rim = mix_color(color, WHITE, 0.55);
+        let center = rect.center();
+        let flash = self.player.hit_flash.clamp(0.0, 1.0);
+        let time = get_time() as f32;
+        let steer = if self.screen == ScreenState::Playing {
+            let left = is_key_down(KeyCode::A) || is_key_down(KeyCode::Left);
+            let right = is_key_down(KeyCode::D) || is_key_down(KeyCode::Right);
+            (right as i32 - left as i32) as f32
+        } else {
+            0.0
+        };
+
         draw_ellipse(
-            rect.center().x,
-            rect.y + rect.h + 18.0,
-            62.0,
-            16.0,
+            center.x,
+            rect.y + rect.h + 24.0,
+            52.0,
+            10.0,
             0.0,
             Color::from_rgba(4, 8, 20, 124),
         );
-        draw_glow_circle(rect.center().x, rect.center().y + 6.0, 58.0, glow);
         draw_glow_circle(
-            rect.center().x,
-            rect.center().y + 10.0,
-            32.0,
-            Color::new(warm_panel.r, warm_panel.g, warm_panel.b, 0.12),
+            center.x,
+            center.y + 6.0,
+            58.0,
+            Color::new(
+                config::PLAYER_GLOW.r,
+                config::PLAYER_GLOW.g,
+                config::PLAYER_GLOW.b,
+                0.14 + flash * 0.18,
+            ),
         );
+        let flame = 10.0 + (time * 31.0).sin().abs() * 10.0;
         draw_triangle(
-            vec2(rect.x + rect.w * 0.5, rect.y - 4.0),
-            vec2(rect.x + 20.0, rect.y + rect.h + 12.0),
-            vec2(rect.x + rect.w - 20.0, rect.y + rect.h + 12.0),
-            underside,
+            vec2(center.x - 7.0, center.y + 30.0),
+            vec2(center.x + 7.0, center.y + 30.0),
+            vec2(center.x, center.y + 30.0 + flame),
+            Color::from_rgba(255, 150, 60, 210),
         );
-        draw_triangle(
-            vec2(rect.x + rect.w * 0.5, rect.y - 16.0),
-            vec2(rect.x + 12.0, rect.y + rect.h + 4.0),
-            vec2(rect.x + rect.w - 12.0, rect.y + rect.h + 4.0),
-            color,
+        look::draw_model(
+            self.look,
+            Kind::Fighter,
+            Pose {
+                yaw: steer * 0.5 + (time * 1.3).sin() * 0.14,
+                pitch: -0.2,
+                flash: flash * 0.65,
+                ..Pose::new(center, 5.6)
+            },
         );
-        draw_triangle(
-            vec2(rect.x + rect.w * 0.5, rect.y - 22.0),
-            vec2(rect.x + 22.0, rect.y + 6.0),
-            vec2(rect.x + rect.w - 22.0, rect.y + 6.0),
-            Color::new(panel.r, panel.g, panel.b, 0.72),
-        );
-        draw_triangle(
-            vec2(rect.x + rect.w * 0.5, rect.y - 8.0),
-            vec2(rect.x + 20.0, rect.y + rect.h - 1.0),
-            vec2(rect.x + rect.w - 20.0, rect.y + rect.h - 1.0),
-            panel,
-        );
-        draw_rectangle(
-            rect.x + rect.w * 0.5 - 18.0,
-            rect.y + 10.0,
-            36.0,
-            rect.h - 2.0,
-            color,
-        );
-        draw_rectangle(
-            rect.x + rect.w * 0.5 - 18.0,
-            rect.y + rect.h - 6.0,
-            36.0,
-            10.0,
-            underside,
-        );
-        draw_rectangle(
-            rect.x + rect.w * 0.5 - 12.0,
-            rect.y + 14.0,
-            24.0,
-            7.0,
-            Color::new(panel.r, panel.g, panel.b, 0.9),
-        );
-        draw_rectangle(
-            rect.x + rect.w * 0.5 - 16.0,
-            rect.y + 12.0,
-            6.0,
-            18.0,
-            mix_color(cool_panel, WHITE, 0.2),
-        );
-        draw_rectangle(
-            rect.x + rect.w * 0.5 + 10.0,
-            rect.y + 12.0,
-            6.0,
-            18.0,
-            mix_color(cool_panel, BLACK, 0.1),
-        );
-        draw_rectangle(
-            rect.x + rect.w * 0.5 - 8.0,
-            rect.y + 24.0,
-            16.0,
-            10.0,
-            cool_panel,
-        );
-        draw_line(
-            rect.x + rect.w * 0.5,
-            rect.y - 14.0,
-            rect.x + rect.w * 0.5,
-            rect.y + rect.h + 2.0,
-            2.0,
-            Color::new(rim.r, rim.g, rim.b, 0.65),
-        );
-        draw_triangle(
-            vec2(rect.x + 20.0, rect.y + rect.h + 2.0),
-            vec2(rect.x + 34.0, rect.y + 10.0),
-            vec2(rect.x + 42.0, rect.y + rect.h + 2.0),
-            Color::from_rgba(255, 84, 74, 255),
-        );
-        draw_triangle(
-            vec2(rect.x + rect.w - 20.0, rect.y + rect.h + 2.0),
-            vec2(rect.x + rect.w - 34.0, rect.y + 10.0),
-            vec2(rect.x + rect.w - 42.0, rect.y + rect.h + 2.0),
-            Color::from_rgba(255, 84, 74, 255),
-        );
-        draw_triangle(
-            vec2(rect.x + 24.0, rect.y + rect.h + 1.0),
-            vec2(rect.x + 34.0, rect.y + 18.0),
-            vec2(rect.x + 36.0, rect.y + rect.h + 1.0),
-            warm_panel,
-        );
-        draw_triangle(
-            vec2(rect.x + rect.w - 24.0, rect.y + rect.h + 1.0),
-            vec2(rect.x + rect.w - 34.0, rect.y + 18.0),
-            vec2(rect.x + rect.w - 36.0, rect.y + rect.h + 1.0),
-            warm_panel,
-        );
-        draw_circle(
-            rect.x + 26.0,
-            rect.y + rect.h + 1.0,
-            4.0,
-            Color::from_rgba(255, 188, 92, 180),
-        );
-        draw_circle(
-            rect.x + rect.w - 26.0,
-            rect.y + rect.h + 1.0,
-            4.0,
-            Color::from_rgba(255, 188, 92, 180),
-        );
-        draw_line(
-            rect.x + 12.0,
-            rect.y + rect.h + 2.0,
-            rect.x + rect.w - 12.0,
-            rect.y + rect.h + 2.0,
-            2.0,
-            Color::from_rgba(255, 255, 255, 55),
-        );
-        draw_line(
-            rect.x + 18.0,
-            rect.y + 5.0,
-            rect.x + rect.w - 18.0,
-            rect.y + 5.0,
-            1.5,
-            Color::from_rgba(255, 255, 255, 65),
-        );
-        draw_rectangle(
-            rect.x + rect.w * 0.5 - 6.0,
-            rect.y - 20.0,
-            12.0,
-            30.0,
-            Color::from_rgba(255, 216, 108, 255),
-        );
-        draw_rectangle(rect.x + rect.w * 0.5 - 3.0, rect.y - 15.0, 6.0, 13.0, WHITE);
+
         let protected = self.player_protected_by_bunker();
         let shield_alpha = if protected {
             0.28 + self.shield_ring_timer.clamp(0.0, 0.45) * 0.6
@@ -1549,15 +1445,15 @@ impl GameApp {
             (self.shield_ring_timer / 0.45).clamp(0.0, 1.0) * 0.55
         };
         if shield_alpha > 0.0 {
-            let pulse = get_time() as f32 * 3.5;
+            let pulse = time * 3.5;
             let radius_offset = if protected {
                 pulse.sin() * 2.5
             } else {
                 (1.0 - shield_alpha) * 10.0
             };
             draw_circle_lines(
-                rect.center().x,
-                rect.center().y - 6.0,
+                center.x,
+                center.y - 6.0,
                 58.0 + radius_offset.max(-2.0),
                 4.0,
                 Color::new(
@@ -1568,8 +1464,8 @@ impl GameApp {
                 ),
             );
             draw_circle_lines(
-                rect.center().x,
-                rect.center().y - 6.0,
+                center.x,
+                center.y - 6.0,
                 68.0 + radius_offset * 1.15 + 4.0,
                 2.0,
                 Color::new(
@@ -1583,673 +1479,72 @@ impl GameApp {
     }
 
     fn draw_alien(&self, alien: Alien, offset: Vec2) {
-        if alien.diving {
-            self.draw_diving_alien(alien, offset);
-            return;
-        }
-        let rect = self.alien_rect(alien);
-        let color = alien_color(alien.row);
-        let center = rect.center() + offset;
+        let time = get_time() as f32;
+        let phase = time * 1.5 - alien.col as f32 * 0.42 + alien.row as f32 * 0.3;
         let fire_flash = alien.fire_flash.clamp(0.0, 1.0);
-        let highlight = mix_color(color, WHITE, 0.42);
-        let shadow = mix_color(color, BLACK, 0.28);
-        let belly = mix_color(color, BLACK, 0.48);
-        let canopy = mix_color(color, WHITE, 0.68);
-        let sweep_phase =
-            get_time() as f32 * 2.8 + self.march_step as f32 * 0.75 + alien.col as f32 * 0.18;
-        let sweep = (sweep_phase.sin() * 0.5 + 0.5).powf(2.2);
-        let flicker = if alien.frame { 1.0 } else { 0.0 };
-        let glow = Color::new(
-            color.r,
-            color.g,
-            color.b,
-            0.16 + sweep * 0.08 + flicker * 0.03 + fire_flash * 0.18,
-        );
-        let canopy_sweep = mix_color(canopy, WHITE, 0.18 + sweep * 0.55 + fire_flash * 0.3);
-        let wing_glint = Color::new(
-            highlight.r,
-            highlight.g,
-            highlight.b,
-            0.16 + sweep * 0.28 + flicker * 0.08 + fire_flash * 0.22,
-        );
-        let accent = match alien.row {
-            0 => Color::from_rgba(255, 92, 82, 255),
-            1 => Color::from_rgba(255, 231, 120, 255),
-            2 => Color::from_rgba(110, 232, 255, 255),
-            3 => Color::from_rgba(255, 140, 196, 255),
-            _ => Color::from_rgba(255, 235, 145, 255),
+        let beat = if alien.frame { 0.55 } else { -0.2 };
+        let mut pose = Pose {
+            yaw: phase.sin() * 0.45,
+            pitch: -0.22 + (phase * 0.7).cos() * 0.1,
+            flap: beat,
+            flash: fire_flash * 0.45,
+            ..Pose::new(self.alien_rect(alien).center() + offset, ALIEN_UNIT)
         };
-        let accent_alt = match alien.row {
-            0 => Color::from_rgba(116, 226, 255, 255),
-            1 => Color::from_rgba(255, 124, 196, 255),
-            2 => Color::from_rgba(255, 166, 74, 255),
-            3 => Color::from_rgba(138, 255, 178, 255),
-            _ => Color::from_rgba(112, 212, 255, 255),
-        };
-        let glitter_phase =
-            get_time() as f32 * 5.5 + alien.row as f32 * 0.8 + alien.col as f32 * 0.27;
-        let glitter = (glitter_phase.sin() * 0.5 + 0.5).powf(2.6);
-        let leg_sway = if alien.frame { 6.0 } else { -6.0 };
-        draw_ellipse(
-            center.x,
-            center.y + 28.0,
-            36.0,
-            9.0,
-            0.0,
-            Color::from_rgba(3, 6, 18, 90),
-        );
-        draw_circle(center.x, center.y + 2.0, 44.0, glow);
-        draw_circle(
-            center.x - 8.0,
-            center.y - 10.0,
-            20.0,
-            Color::new(
-                highlight.r,
-                highlight.g,
-                highlight.b,
-                0.10 + sweep * 0.08 + fire_flash * 0.1,
-            ),
-        );
-        if fire_flash > 0.0 {
-            let flash_color = Color::new(accent.r, accent.g, accent.b, 0.18 + fire_flash * 0.26);
-            draw_circle(
-                center.x,
-                center.y + 18.0,
-                18.0 + fire_flash * 8.0,
-                flash_color,
-            );
-            draw_circle(
-                center.x,
-                center.y + 25.0,
-                10.0 + fire_flash * 6.0,
-                Color::new(1.0, 0.95, 0.8, 0.16 + fire_flash * 0.22),
-            );
+
+        if alien.diving {
+            // Peel off: roll from the formation stance to face the flight path.
+            let age = alien.dive_angle / config::ALIEN_DIVE_SPIN_SPEED;
+            let turn = (age / 0.6).min(1.0);
+            let turn = turn * turn * (3.0 - 2.0 * turn);
+            let heading = alien.dive_vel.x.atan2(-alien.dive_vel.y);
+            let side = if heading < 0.0 { -1.0 } else { 1.0 };
+            pose.center = alien.dive_pos + offset;
+            pose.roll = side * heading.abs() * turn;
+            pose.yaw = (age * 6.0).sin() * 0.7;
+            pose.flap = (age * 18.0).sin() * 0.7;
+            pose.unit = ALIEN_UNIT * (1.0 + (age.min(1.2) / 1.2 * PI).sin() * 0.35);
         }
 
-        match alien.row {
-            0 => {
-                draw_ellipse(center.x, center.y + 5.0, 25.0, 13.0, 0.0, shadow);
-                draw_ellipse(center.x, center.y + 1.0, 24.0, 16.0, 0.0, color);
-                draw_ellipse(center.x, center.y + 8.0, 21.0, 6.0, 0.0, belly);
-                draw_ellipse(center.x, center.y + 4.0, 18.0, 8.0, 0.0, accent_alt);
-                draw_ellipse(center.x, center.y - 4.0, 16.0, 7.0, 0.0, canopy_sweep);
-                draw_ellipse(
-                    center.x + sweep * 7.0 - 3.5,
-                    center.y - 6.0,
-                    4.0,
-                    2.0,
-                    0.0,
-                    wing_glint,
-                );
-                draw_triangle(
-                    vec2(center.x - 18.0, center.y - 3.0),
-                    vec2(center.x - 35.0, center.y + 10.0),
-                    vec2(center.x - 18.0, center.y + 8.0),
-                    color,
-                );
-                draw_triangle(
-                    vec2(center.x - 14.0, center.y - 2.0),
-                    vec2(center.x - 28.0, center.y + 7.0),
-                    vec2(center.x - 15.0, center.y + 5.0),
-                    accent,
-                );
-                draw_triangle(
-                    vec2(center.x - 9.0, center.y + 0.0),
-                    vec2(center.x - 22.0, center.y + 9.0),
-                    vec2(center.x - 9.0, center.y + 7.0),
-                    accent_alt,
-                );
-                draw_triangle(
-                    vec2(center.x + 18.0, center.y - 3.0),
-                    vec2(center.x + 35.0, center.y + 10.0),
-                    vec2(center.x + 18.0, center.y + 8.0),
-                    color,
-                );
-                draw_triangle(
-                    vec2(center.x + 14.0, center.y - 2.0),
-                    vec2(center.x + 28.0, center.y + 7.0),
-                    vec2(center.x + 15.0, center.y + 5.0),
-                    accent,
-                );
-                draw_triangle(
-                    vec2(center.x + 9.0, center.y + 0.0),
-                    vec2(center.x + 22.0, center.y + 9.0),
-                    vec2(center.x + 9.0, center.y + 7.0),
-                    accent_alt,
-                );
-                draw_rectangle(center.x - 8.0, center.y - 1.0, 16.0, 5.0, accent);
-                draw_line(
-                    center.x - 19.0,
-                    center.y - 2.0,
-                    center.x - 31.0,
-                    center.y + 8.0,
-                    2.0,
-                    canopy_sweep,
-                );
-                draw_line(
-                    center.x + 19.0,
-                    center.y - 2.0,
-                    center.x + 31.0,
-                    center.y + 8.0,
-                    2.0,
-                    canopy_sweep,
-                );
-                draw_line(
-                    center.x - 15.0,
-                    center.y + 10.0,
-                    center.x - 15.0,
-                    center.y + 22.0,
-                    5.0,
-                    color,
-                );
-                draw_line(
-                    center.x + 15.0,
-                    center.y + 10.0,
-                    center.x + 15.0,
-                    center.y + 22.0,
-                    5.0,
-                    color,
-                );
-                draw_line(
-                    center.x - 15.0,
-                    center.y + 22.0,
-                    center.x - 15.0 + leg_sway,
-                    center.y + 30.0,
-                    4.0,
-                    accent_alt,
-                );
-                draw_line(
-                    center.x + 15.0,
-                    center.y + 22.0,
-                    center.x + 15.0 - leg_sway,
-                    center.y + 30.0,
-                    4.0,
-                    accent_alt,
-                );
-                draw_circle(
-                    center.x - 14.0,
-                    center.y - 8.0,
-                    2.0 + glitter * 2.4,
-                    Color::new(1.0, 1.0, 1.0, 0.45 + glitter * 0.45),
-                );
-            }
-            1 => {
-                draw_triangle(
-                    vec2(center.x, center.y - 19.0),
-                    vec2(center.x - 22.0, center.y + 6.0),
-                    vec2(center.x + 22.0, center.y + 6.0),
-                    shadow,
-                );
-                draw_triangle(
-                    vec2(center.x, center.y - 22.0),
-                    vec2(center.x - 26.0, center.y + 8.0),
-                    vec2(center.x + 26.0, center.y + 8.0),
-                    color,
-                );
-                draw_triangle(
-                    vec2(center.x, center.y - 16.0),
-                    vec2(center.x - 17.0, center.y + 2.0),
-                    vec2(center.x + 17.0, center.y + 2.0),
-                    canopy_sweep,
-                );
-                draw_triangle(
-                    vec2(center.x, center.y + 6.0),
-                    vec2(center.x - 18.0, center.y + 12.0),
-                    vec2(center.x + 18.0, center.y + 12.0),
-                    belly,
-                );
-                draw_triangle(
-                    vec2(center.x + sweep * 10.0 - 5.0, center.y - 12.0),
-                    vec2(center.x + sweep * 10.0 - 11.0, center.y - 1.0),
-                    vec2(center.x + sweep * 10.0 + 1.0, center.y - 1.0),
-                    wing_glint,
-                );
-                draw_triangle(
-                    vec2(center.x, center.y - 7.0),
-                    vec2(center.x - 10.0, center.y + 7.0),
-                    vec2(center.x + 10.0, center.y + 7.0),
-                    accent_alt,
-                );
-                draw_circle(center.x - 14.0, center.y + 2.0, 4.0, accent);
-                draw_circle(center.x + 14.0, center.y + 2.0, 4.0, accent);
-                draw_rectangle(center.x - 19.0, center.y + 5.0, 38.0, 4.0, accent_alt);
-                draw_line(
-                    center.x - 20.0,
-                    center.y - 4.0,
-                    center.x - 8.0,
-                    center.y + 3.0,
-                    2.0,
-                    canopy_sweep,
-                );
-                draw_line(
-                    center.x + 20.0,
-                    center.y - 4.0,
-                    center.x + 8.0,
-                    center.y + 3.0,
-                    2.0,
-                    canopy_sweep,
-                );
-                draw_circle(center.x - 9.0, center.y - 2.0, 4.0, BLACK);
-                draw_circle(center.x + 9.0, center.y - 2.0, 4.0, BLACK);
-                draw_line(
-                    center.x - 12.0,
-                    center.y + 8.0,
-                    center.x - 12.0,
-                    center.y + 22.0,
-                    5.0,
-                    color,
-                );
-                draw_line(
-                    center.x + 12.0,
-                    center.y + 8.0,
-                    center.x + 12.0,
-                    center.y + 22.0,
-                    5.0,
-                    color,
-                );
-                draw_line(
-                    center.x - 12.0,
-                    center.y + 22.0,
-                    center.x - 12.0 + leg_sway,
-                    center.y + 31.0,
-                    4.0,
-                    accent,
-                );
-                draw_line(
-                    center.x + 12.0,
-                    center.y + 22.0,
-                    center.x + 12.0 - leg_sway,
-                    center.y + 31.0,
-                    4.0,
-                    accent,
-                );
-                draw_circle(
-                    center.x + 12.0,
-                    center.y + 4.0,
-                    1.5 + glitter * 2.0,
-                    Color::new(1.0, 1.0, 1.0, 0.38 + glitter * 0.5),
-                );
-            }
-            2 => {
-                draw_ellipse(center.x, center.y + 2.0, 19.0, 17.0, 0.0, shadow);
-                draw_ellipse(center.x, center.y - 2.0, 18.0, 18.0, 0.0, color);
-                draw_ellipse(center.x, center.y + 7.0, 15.0, 7.0, 0.0, belly);
-                draw_ellipse(center.x, center.y + 1.0, 12.0, 11.0, 0.0, accent_alt);
-                draw_rectangle(center.x - 14.0, center.y + 8.0, 28.0, 8.0, shadow);
-                draw_triangle(
-                    vec2(center.x, center.y - 26.0),
-                    vec2(center.x - 14.0, center.y - 8.0),
-                    vec2(center.x + 14.0, center.y - 8.0),
-                    color,
-                );
-                draw_ellipse(center.x, center.y - 8.0, 11.0, 7.0, 0.0, canopy_sweep);
-                draw_rectangle(center.x - 12.0, center.y + 3.0, 24.0, 6.0, accent);
-                draw_rectangle(center.x - 6.0, center.y - 12.0, 12.0, 7.0, accent_alt);
-                draw_rectangle(center.x - 10.0, center.y - 1.0, 20.0, 5.0, canopy_sweep);
-                draw_rectangle(
-                    center.x + sweep * 8.0 - 10.0,
-                    center.y - 10.0,
-                    5.0,
-                    16.0,
-                    wing_glint,
-                );
-                draw_circle(center.x - 8.0, center.y - 2.0, 3.0, BLACK);
-                draw_circle(center.x + 8.0, center.y - 2.0, 3.0, BLACK);
-                draw_line(
-                    center.x - 10.0,
-                    center.y + 16.0,
-                    center.x - 10.0,
-                    center.y + 28.0,
-                    4.0,
-                    color,
-                );
-                draw_line(
-                    center.x + 10.0,
-                    center.y + 16.0,
-                    center.x + 10.0,
-                    center.y + 28.0,
-                    4.0,
-                    color,
-                );
-                draw_line(
-                    center.x - 10.0,
-                    center.y + 28.0,
-                    center.x - 10.0 + leg_sway,
-                    center.y + 34.0,
-                    3.5,
-                    accent,
-                );
-                draw_line(
-                    center.x + 10.0,
-                    center.y + 28.0,
-                    center.x + 10.0 - leg_sway,
-                    center.y + 34.0,
-                    3.5,
-                    accent,
-                );
-                draw_circle(
-                    center.x,
-                    center.y + 2.0,
-                    2.0 + glitter * 1.8,
-                    Color::new(1.0, 1.0, 1.0, 0.35 + glitter * 0.5),
-                );
-            }
-            3 => {
-                draw_triangle(
-                    vec2(center.x, center.y - 19.0),
-                    vec2(center.x - 29.0, center.y + 9.0),
-                    vec2(center.x + 29.0, center.y + 9.0),
-                    shadow,
-                );
-                draw_triangle(
-                    vec2(center.x, center.y - 24.0),
-                    vec2(center.x - 34.0, center.y + 10.0),
-                    vec2(center.x + 34.0, center.y + 10.0),
-                    color,
-                );
-                draw_triangle(
-                    vec2(center.x, center.y - 16.0),
-                    vec2(center.x - 19.0, center.y + 1.0),
-                    vec2(center.x + 19.0, center.y + 1.0),
-                    canopy_sweep,
-                );
-                draw_triangle(
-                    vec2(center.x, center.y + 5.0),
-                    vec2(center.x - 24.0, center.y + 11.0),
-                    vec2(center.x + 24.0, center.y + 11.0),
-                    belly,
-                );
-                draw_triangle(
-                    vec2(center.x, center.y - 8.0),
-                    vec2(center.x - 14.0, center.y + 5.0),
-                    vec2(center.x + 14.0, center.y + 5.0),
-                    accent_alt,
-                );
-                draw_line(
-                    center.x - 10.0,
-                    center.y - 5.0,
-                    center.x,
-                    center.y + 8.0,
-                    4.0,
-                    accent,
-                );
-                draw_line(
-                    center.x + 10.0,
-                    center.y - 5.0,
-                    center.x,
-                    center.y + 8.0,
-                    4.0,
-                    accent,
-                );
-                draw_rectangle(center.x - 18.0, center.y + 6.0, 36.0, 3.0, accent);
-                draw_line(
-                    center.x - 22.0,
-                    center.y - 7.0,
-                    center.x - 8.0,
-                    center.y + 2.0,
-                    2.0,
-                    canopy_sweep,
-                );
-                draw_line(
-                    center.x + 22.0,
-                    center.y - 7.0,
-                    center.x + 8.0,
-                    center.y + 2.0,
-                    2.0,
-                    canopy_sweep,
-                );
-                draw_triangle(
-                    vec2(center.x + sweep * 14.0 - 11.0, center.y - 15.0),
-                    vec2(center.x + sweep * 14.0 - 18.0, center.y - 1.0),
-                    vec2(center.x + sweep * 14.0 - 4.0, center.y - 1.0),
-                    wing_glint,
-                );
-                draw_line(
-                    center.x - 12.0,
-                    center.y + 10.0,
-                    center.x - 12.0,
-                    center.y + 24.0,
-                    5.0,
-                    color,
-                );
-                draw_line(
-                    center.x + 12.0,
-                    center.y + 10.0,
-                    center.x + 12.0,
-                    center.y + 24.0,
-                    5.0,
-                    color,
-                );
-                draw_line(
-                    center.x - 12.0,
-                    center.y + 24.0,
-                    center.x - 12.0 + leg_sway,
-                    center.y + 33.0,
-                    4.0,
-                    accent_alt,
-                );
-                draw_line(
-                    center.x + 12.0,
-                    center.y + 24.0,
-                    center.x + 12.0 - leg_sway,
-                    center.y + 33.0,
-                    4.0,
-                    accent_alt,
-                );
-                draw_circle(
-                    center.x,
-                    center.y + 3.0,
-                    7.0,
-                    Color::from_rgba(255, 255, 255, 40),
-                );
-                draw_circle(
-                    center.x - 6.0,
-                    center.y - 3.0,
-                    1.6 + glitter * 2.0,
-                    Color::new(1.0, 1.0, 1.0, 0.34 + glitter * 0.48),
-                );
-            }
-            _ => {
-                draw_ellipse(center.x, center.y + 4.0, 16.0, 17.0, 0.0, shadow);
-                draw_ellipse(center.x, center.y + 1.0, 16.0, 20.0, 0.0, color);
-                draw_ellipse(center.x, center.y + 9.0, 12.0, 7.0, 0.0, belly);
-                draw_ellipse(center.x, center.y + 4.0, 9.0, 10.0, 0.0, accent_alt);
-                draw_rectangle(center.x - 11.0, center.y + 10.0, 22.0, 7.0, shadow);
-                draw_triangle(
-                    vec2(center.x, center.y - 25.0),
-                    vec2(center.x - 14.0, center.y - 5.0),
-                    vec2(center.x + 14.0, center.y - 5.0),
-                    color,
-                );
-                draw_triangle(
-                    vec2(center.x, center.y - 16.0),
-                    vec2(center.x - 12.0, center.y + 1.0),
-                    vec2(center.x + 12.0, center.y + 1.0),
-                    canopy_sweep,
-                );
-                draw_triangle(
-                    vec2(center.x, center.y - 12.0),
-                    vec2(center.x - 10.0, center.y - 1.0),
-                    vec2(center.x + 10.0, center.y - 1.0),
-                    accent,
-                );
-                draw_rectangle(center.x - 13.0, center.y + 8.0, 26.0, 4.0, accent_alt);
-                draw_line(
-                    center.x,
-                    center.y - 16.0,
-                    center.x,
-                    center.y - 2.0,
-                    2.0,
-                    canopy_sweep,
-                );
-                draw_triangle(
-                    vec2(center.x + sweep * 8.0 - 4.0, center.y - 14.0),
-                    vec2(center.x + sweep * 8.0 - 9.0, center.y - 2.0),
-                    vec2(center.x + sweep * 8.0 + 1.0, center.y - 2.0),
-                    wing_glint,
-                );
-                draw_circle(center.x - 4.0, center.y + 2.0, 3.0, BLACK);
-                draw_circle(center.x + 4.0, center.y + 2.0, 3.0, BLACK);
-                draw_line(
-                    center.x - 8.0,
-                    center.y + 12.0,
-                    center.x - 8.0,
-                    center.y + 24.0,
-                    5.0,
-                    color,
-                );
-                draw_line(
-                    center.x + 8.0,
-                    center.y + 12.0,
-                    center.x + 8.0,
-                    center.y + 24.0,
-                    5.0,
-                    color,
-                );
-                draw_line(
-                    center.x - 8.0,
-                    center.y + 24.0,
-                    center.x - 8.0 + leg_sway,
-                    center.y + 32.0,
-                    4.0,
-                    accent,
-                );
-                draw_line(
-                    center.x + 8.0,
-                    center.y + 24.0,
-                    center.x + 8.0 - leg_sway,
-                    center.y + 32.0,
-                    4.0,
-                    accent,
-                );
-                draw_circle(
-                    center.x + 6.0,
-                    center.y - 6.0,
-                    1.8 + glitter * 2.1,
-                    Color::new(1.0, 1.0, 1.0, 0.36 + glitter * 0.46),
-                );
-            }
-        }
-        draw_line(
-            center.x - 18.0,
-            center.y - 14.0,
-            center.x + 18.0,
-            center.y - 14.0,
-            1.4,
-            Color::new(1.0, 1.0, 1.0, 0.12 + sweep * 0.16 + fire_flash * 0.1),
+        let color = alien_color(alien.row);
+        draw_glow_circle(
+            pose.center.x,
+            pose.center.y,
+            44.0,
+            Color::new(color.r, color.g, color.b, 0.025 + fire_flash * 0.2),
         );
-        draw_circle(
-            center.x + 15.0,
-            center.y + 5.0,
-            9.0,
-            Color::new(
-                accent_alt.r,
-                accent_alt.g,
-                accent_alt.b,
-                0.08 + sweep * 0.09,
-            ),
-        );
+        look::draw_model(self.look, alien_kind(alien.row), pose);
     }
 
-    fn draw_diving_alien(&self, alien: Alien, offset: Vec2) {
-        let center = alien.dive_pos + offset;
-        let color = alien_color(alien.row);
-        let accent = mix_color(color, config::ACCENT_B, 0.45);
-        let canopy = mix_color(color, WHITE, 0.65);
-        let phase = alien.dive_angle;
-        let width_scale = phase.cos().abs().max(0.16);
-        let facing = if phase.cos() >= 0.0 { 1.0 } else { -1.0 };
-        let wing_depth = phase.sin() * 9.0;
-        let body_half = 19.0 * width_scale;
-        let wing_span = 30.0 * width_scale;
-        let belly_half = 14.0 * width_scale;
-        let glow = Color::new(color.r, color.g, color.b, 0.24 + alien.fire_flash * 0.16);
-        draw_ellipse(
-            center.x,
-            center.y + 28.0,
-            34.0,
-            8.0,
-            0.0,
-            Color::from_rgba(4, 8, 20, 84),
-        );
-        draw_glow_circle(center.x, center.y, 42.0, glow);
-
-        draw_triangle(
-            vec2(center.x, center.y - 24.0),
-            vec2(center.x - body_half, center.y + 8.0),
-            vec2(center.x + body_half, center.y + 8.0),
-            color,
-        );
-        draw_triangle(
-            vec2(center.x, center.y - 8.0),
-            vec2(center.x - belly_half, center.y + 11.0),
-            vec2(center.x + belly_half, center.y + 11.0),
-            accent,
-        );
-
-        let canopy_x = center.x + facing * (6.0 * (1.0 - width_scale));
-        draw_ellipse(
-            canopy_x,
-            center.y - 10.0,
-            (8.0 * width_scale).max(2.0),
-            8.0,
-            0.0,
-            canopy,
-        );
-
-        let near_wing = mix_color(accent, WHITE, 0.18);
-        let far_wing = mix_color(accent, BLACK, 0.2);
-        let (left_wing_color, right_wing_color) = if facing > 0.0 {
-            (far_wing, near_wing)
-        } else {
-            (near_wing, far_wing)
-        };
-        draw_triangle(
-            vec2(center.x - body_half * 0.45, center.y - 4.0),
-            vec2(center.x - wing_span, center.y + 2.0 - wing_depth),
-            vec2(center.x - body_half * 0.7, center.y + 16.0),
-            left_wing_color,
-        );
-        draw_triangle(
-            vec2(center.x + body_half * 0.45, center.y - 4.0),
-            vec2(center.x + wing_span, center.y + 2.0 + wing_depth),
-            vec2(center.x + body_half * 0.7, center.y + 16.0),
-            right_wing_color,
-        );
-
-        let leg_x = 8.0 * width_scale;
-        draw_line(
-            center.x - leg_x,
-            center.y + 10.0,
-            center.x - leg_x,
-            center.y + 24.0,
-            4.0,
-            color,
-        );
-        draw_line(
-            center.x - leg_x,
-            center.y + 24.0,
-            center.x - leg_x - 7.0 * facing,
-            center.y + 33.0,
-            3.0,
-            canopy,
-        );
-        draw_line(
-            center.x + leg_x,
-            center.y + 10.0,
-            center.x + leg_x,
-            center.y + 24.0,
-            4.0,
-            color,
-        );
-        draw_line(
-            center.x + leg_x,
-            center.y + 24.0,
-            center.x + leg_x - 7.0 * facing,
-            center.y + 33.0,
-            3.0,
-            canopy,
-        );
+    fn draw_title_parade(&self, offset: Vec2) {
+        let time = get_time() as f32;
+        for (i, (row, x, y)) in [
+            (0, 270.0, 330.0),
+            (1, 270.0, 610.0),
+            (2, 1650.0, 330.0),
+            (3, 1650.0, 610.0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let center = vec2(x, y) + offset;
+            look::draw_model(
+                self.look,
+                alien_kind(row),
+                Pose {
+                    yaw: (time * 0.9 + i as f32 * 1.3).sin() * 0.95,
+                    pitch: -0.2,
+                    flap: (time * 5.0 + i as f32).sin() * 0.45,
+                    ..Pose::new(center, 11.0)
+                },
+            );
+            arcade_text_centered(
+                &format!("{} PTS", alien_score(row)),
+                center.x,
+                center.y + 100.0,
+                26.0,
+                alien_color(row),
+            );
+        }
     }
 
     fn update_particles(&mut self, dt: f32) {
@@ -2322,7 +1617,7 @@ impl GameApp {
     fn update_stars(&mut self, dt: f32) {
         for stars in &mut self.stars {
             for star in stars {
-                star.pos.y += star.speed * dt;
+                star.pos.y += star.speed * STAR_APPROACH_RATE * dt;
                 if star.pos.y > config::WINDOW_HEIGHT + 10.0 {
                     star.pos.y = -10.0;
                     star.pos.x = rand::gen_range(0.0, config::WINDOW_WIDTH);
@@ -3067,119 +2362,41 @@ impl Bunker {
         false
     }
 
-    fn draw(&self, offset: Vec2) {
+    fn draw(&self, look: Look, offset: Vec2) {
+        let mut scene = Scene::new(look);
         for row in 0..config::BUNKER_GRID_H {
             for col in 0..config::BUNKER_GRID_W {
                 let hp = self.cells[row][col];
                 if hp == 0 {
                     continue;
                 }
-                let damage = 3 - hp;
-                let inset = damage as f32 * 0.9;
-                let x = self.origin.x + col as f32 * config::BUNKER_CELL + offset.x + inset * 0.4;
-                let y = self.origin.y + row as f32 * config::BUNKER_CELL + offset.y + inset * 0.25;
-                let cell_w = (config::BUNKER_CELL - 1.5 - inset).max(6.0);
-                let cell_h = (config::BUNKER_CELL - 1.5 - inset * 0.9).max(6.0);
-                let base = match hp {
+                let color = match hp {
                     3 => config::BUNKER_COLOR,
                     2 => Color::from_rgba(238, 225, 108, 255),
                     _ => Color::from_rgba(255, 112, 94, 255),
                 };
-                let bevel = mix_color(base, WHITE, 0.22);
-                let shadow = mix_color(base, BLACK, 0.32);
-                let side_facet = mix_color(base, BLACK, 0.16);
-                let top_facet = mix_color(base, WHITE, 0.34);
-                draw_rectangle(x, y, cell_w, cell_h, base);
-                draw_rectangle(
-                    x + 2.0,
-                    y + 5.0,
-                    (cell_w - 3.0).max(3.0),
-                    (cell_h - 6.0).max(3.0),
-                    Color::new(shadow.r, shadow.g, shadow.b, 0.85),
+                // Damaged cells shrink and sink away from the camera.
+                let inset = (3 - hp) as f32 * 1.2;
+                let mut rect = Rect::new(
+                    self.origin.x + col as f32 * config::BUNKER_CELL + offset.x + inset * 0.5,
+                    self.origin.y + row as f32 * config::BUNKER_CELL + offset.y + inset * 0.5,
+                    config::BUNKER_CELL - 1.5 - inset,
+                    config::BUNKER_CELL - 1.5 - inset,
                 );
-                draw_rectangle(
-                    x + cell_w - 5.0,
-                    y + 2.0,
-                    4.0,
-                    (cell_h - 6.0).max(2.0),
-                    Color::new(side_facet.r, side_facet.g, side_facet.b, 0.95),
-                );
-                draw_rectangle(
-                    x + 1.0,
-                    y + 1.0,
-                    (cell_w - 3.0).max(2.0),
-                    3.0,
-                    Color::new(bevel.r, bevel.g, bevel.b, 0.82),
-                );
-                draw_rectangle(
-                    x + 2.0,
-                    y + 2.0,
-                    (cell_w - 6.0).max(1.0),
-                    2.0,
-                    Color::new(top_facet.r, top_facet.g, top_facet.b, 0.9),
-                );
-                draw_rectangle(
-                    x - 1.0,
-                    y - 1.0,
-                    cell_w + 1.5,
-                    cell_h + 1.5,
-                    Color::new(base.r, base.g, base.b, 0.12),
-                );
-                if hp == 3 {
-                    draw_glow_circle(
-                        x + cell_w * 0.5,
-                        y + cell_h * 0.45,
-                        8.0,
-                        Color::new(base.r, base.g, base.b, 0.08),
-                    );
+                // Neon cells at the same strength share one upright tube.
+                let joins = [
+                    row > 0 && self.cells[row - 1][col] == hp,
+                    row + 1 < config::BUNKER_GRID_H && self.cells[row + 1][col] == hp,
+                ];
+                if look == Look::Neon {
+                    rect.y -= inset * 0.5;
+                    rect.h = config::BUNKER_CELL;
                 }
-                if hp <= 2 {
-                    draw_line(
-                        x + 3.0,
-                        y + 3.0,
-                        x + cell_w - 3.0,
-                        y + cell_h - 4.0,
-                        1.6,
-                        Color::from_rgba(24, 16, 12, 160),
-                    );
-                    draw_line(
-                        x + cell_w - 5.0,
-                        y + 4.0,
-                        x + 5.0,
-                        y + cell_h - 3.0,
-                        1.2,
-                        Color::from_rgba(255, 255, 255, 44),
-                    );
-                    draw_circle(
-                        x + cell_w * 0.74,
-                        y + cell_h * 0.3,
-                        1.6,
-                        Color::from_rgba(28, 18, 16, 180),
-                    );
-                }
-                if hp == 1 {
-                    draw_circle(
-                        x + cell_w * 0.55,
-                        y + cell_h * 0.52,
-                        3.4,
-                        Color::from_rgba(18, 10, 8, 210),
-                    );
-                    draw_circle(
-                        x + cell_w * 0.22,
-                        y + cell_h * 0.72,
-                        2.2,
-                        Color::from_rgba(24, 12, 10, 170),
-                    );
-                    draw_rectangle(
-                        x + cell_w - 4.0,
-                        y + 1.5,
-                        2.5,
-                        4.0,
-                        Color::from_rgba(14, 8, 6, 170),
-                    );
-                }
+                let layer = if look == Look::Smooth { 10.0 } else { 14.0 };
+                scene.block(rect, hp as f32 * layer, color, joins);
             }
         }
+        scene.draw();
     }
 }
 
@@ -3242,7 +2459,6 @@ fn build_stars() -> Vec<Vec<Star>> {
                 ),
                 speed: 8.0 + layer as f32 * 12.0 + rand::gen_range(0.0, 8.0),
                 radius: 0.8 + layer as f32 * 0.6 + rand::gen_range(0.0, 1.1),
-                alpha: 0.3 + layer as f32 * 0.18 + rand::gen_range(0.0, 0.2),
             });
         }
         layers.push(stars);
@@ -3250,157 +2466,98 @@ fn build_stars() -> Vec<Vec<Star>> {
     layers
 }
 
-fn draw_shot(shot: Shot, offset: Vec2) {
-    let pos = shot.pos + offset;
-    match shot.kind {
-        ShotKind::Bolt => {
-            let color = if shot.from_player {
-                config::PLAYER_SHOT_COLOR
-            } else {
-                config::ENEMY_SHOT_COLOR
-            };
-            let core = mix_color(color, WHITE, 0.35);
-            let flicker = (get_time() as f32 * 18.0 + shot.pos.y * 0.06).sin() * 0.5 + 0.5;
-            let glow = Color::new(
-                color.r,
-                color.g,
-                color.b,
-                if shot.from_player {
-                    0.22
-                } else {
-                    0.28 + flicker * 0.14
-                },
-            );
-            if !shot.from_player {
-                let trail_h = shot.size.y * (2.3 + flicker * 1.2);
-                draw_rectangle(
-                    pos.x - shot.size.x * 1.4,
-                    pos.y - trail_h * 0.9,
-                    shot.size.x * 2.8,
-                    trail_h,
-                    Color::new(color.r, color.g, color.b, 0.10 + flicker * 0.08),
-                );
-                draw_line(
-                    pos.x,
-                    pos.y - trail_h,
-                    pos.x,
-                    pos.y + shot.size.y * 0.4,
-                    3.0,
-                    Color::new(color.r, color.g, color.b, 0.18 + flicker * 0.1),
-                );
-                draw_rectangle(
-                    pos.x - shot.size.x * 0.9,
-                    pos.y - trail_h * 0.68,
-                    shot.size.x * 1.8,
-                    trail_h * 0.62,
-                    Color::from_rgba(255, 220, 150, ((70.0 + flicker * 60.0).round()) as u8),
-                );
-            }
-            draw_glow_circle(
-                pos.x,
-                pos.y,
-                shot.size.x * if shot.from_player { 2.0 } else { 2.35 },
-                Color::new(
-                    color.r,
-                    color.g,
-                    color.b,
-                    if shot.from_player { 0.10 } else { 0.14 },
-                ),
-            );
-            draw_rectangle(
-                pos.x - shot.size.x * 1.2,
-                pos.y - shot.size.y * 0.5,
-                shot.size.x * 2.4,
-                shot.size.y,
-                glow,
-            );
-            draw_circle(
-                pos.x,
-                pos.y,
-                shot.size.x * if shot.from_player { 0.9 } else { 1.1 },
-                Color::new(
-                    core.r,
-                    core.g,
-                    core.b,
-                    if shot.from_player { 0.2 } else { 0.28 },
-                ),
-            );
-            draw_rectangle(
-                pos.x - shot.size.x * 0.5,
-                pos.y - shot.size.y * 0.5,
-                shot.size.x,
-                shot.size.y,
-                color,
-            );
-            draw_rectangle(
-                pos.x - shot.size.x * 0.22,
-                pos.y - shot.size.y * 0.42,
-                shot.size.x * 0.44,
-                shot.size.y * 0.84,
-                core,
-            );
-        }
-        ShotKind::EnemyBomb => {
-            let pulse = (get_time() as f32 * 10.0 + shot.pos.y * 0.04).sin() * 0.5 + 0.5;
-            draw_glow_circle(
-                pos.x,
-                pos.y,
-                shot.size.x * (1.65 + pulse * 0.2),
-                Color::from_rgba(255, 82, 72, (34.0 + pulse * 22.0).round() as u8),
-            );
-            draw_glow_circle(
-                pos.x,
-                pos.y,
-                shot.size.x * 1.15,
-                Color::from_rgba(255, 214, 92, (46.0 + pulse * 18.0).round() as u8),
-            );
-            draw_circle(pos.x, pos.y, shot.size.x * 0.65, config::ACCENT_C);
-            draw_circle(pos.x, pos.y, shot.size.x * 0.3, WHITE);
-            draw_line(
-                pos.x,
-                pos.y - shot.size.y * 0.5,
-                pos.x,
-                pos.y - shot.size.y * (2.2 + pulse * 0.35),
-                7.0,
-                Color::from_rgba(255, 118, 76, (70.0 + pulse * 40.0).round() as u8),
-            );
-            draw_line(
-                pos.x,
-                pos.y - shot.size.y,
-                pos.x,
-                pos.y - shot.size.y * 1.55,
-                4.0,
-                config::ACCENT_B,
-            );
-        }
-        ShotKind::PlayerBomb => {
-            let pulse = (get_time() as f32 * 14.0 + shot.pos.y * 0.05).sin() * 0.5 + 0.5;
-            draw_glow_circle(
-                pos.x,
-                pos.y,
-                shot.size.x * (1.3 + pulse * 0.16),
-                Color::from_rgba(255, 214, 92, (38.0 + pulse * 24.0).round() as u8),
-            );
-            draw_circle(pos.x, pos.y, shot.size.x * 0.72, config::PLAYER_BOMB_COLOR);
-            draw_circle(pos.x, pos.y, shot.size.x * 0.34, WHITE);
-            draw_line(
-                pos.x,
-                pos.y + shot.size.y * 0.8,
-                pos.x,
-                pos.y + shot.size.y * 1.45,
-                4.0,
-                config::ACCENT_A,
-            );
-            draw_line(
-                pos.x,
-                pos.y + shot.size.y * 0.3,
-                pos.x,
-                pos.y + shot.size.y * 1.9,
-                6.0,
-                Color::from_rgba(100, 244, 255, (40.0 + pulse * 28.0).round() as u8),
-            );
-        }
+/// A neon deck receding towards the horizon.
+fn draw_floor_grid(offset: Vec2) {
+    let horizon = config::WINDOW_HEIGHT * 0.68 + offset.y;
+    let depth = config::WINDOW_HEIGHT - horizon;
+    let center = config::WINDOW_WIDTH * 0.5 + offset.x;
+    let glow = config::FLOOR_GLOW;
+
+    for i in -12..=12 {
+        let x = i as f32;
+        draw_line(
+            center + x * 26.0,
+            horizon,
+            center + x * 260.0,
+            config::WINDOW_HEIGHT,
+            1.5,
+            Color::new(glow.r, glow.g, glow.b, 0.13),
+        );
     }
+    let scroll = (get_time() as f32 * 0.6).fract();
+    for i in 0..12 {
+        let distance = 1.0 + (i as f32 + 1.0 - scroll) * 0.7;
+        let y = horizon + depth / distance;
+        if y > config::WINDOW_HEIGHT {
+            continue;
+        }
+        draw_line(
+            0.0,
+            y,
+            config::WINDOW_WIDTH,
+            y,
+            1.5,
+            Color::new(glow.r, glow.g, glow.b, 0.22 / distance.sqrt()),
+        );
+    }
+}
+
+fn draw_shot(look: Look, shot: Shot, offset: Vec2) {
+    let pos = shot.pos + offset;
+    let spin = get_time() as f32 * 9.0 + shot.pos.y * 0.01;
+    let (model, pose, color) = match shot.kind {
+        ShotKind::Bolt if shot.from_player => (
+            Kind::Missile,
+            Pose {
+                yaw: spin,
+                ..Pose::new(pos, 4.2)
+            },
+            config::PLAYER_SHOT_COLOR,
+        ),
+        ShotKind::Bolt => (
+            Kind::Stinger,
+            Pose {
+                yaw: spin,
+                roll: (-shot.vel.x).atan2(shot.vel.y),
+                ..Pose::new(pos, 4.2)
+            },
+            config::ENEMY_SHOT_COLOR,
+        ),
+        ShotKind::EnemyBomb => (
+            Kind::Orb,
+            Pose {
+                yaw: spin * 0.7,
+                pitch: spin * 0.5,
+                ..Pose::new(pos, 5.0)
+            },
+            config::ACCENT_B,
+        ),
+        ShotKind::PlayerBomb => (
+            Kind::Orb,
+            Pose {
+                yaw: spin,
+                roll: spin * 0.4,
+                ..Pose::new(pos, 4.6)
+            },
+            config::PLAYER_BOMB_COLOR,
+        ),
+    };
+    let tail = pos - shot.vel.normalize_or_zero() * shot.size.y * 2.2;
+    draw_line(
+        pos.x,
+        pos.y,
+        tail.x,
+        tail.y,
+        5.0,
+        Color::new(color.r, color.g, color.b, 0.28),
+    );
+    draw_glow_circle(
+        pos.x,
+        pos.y,
+        shot.size.x * 2.2,
+        Color::new(color.r, color.g, color.b, 0.16),
+    );
+    look::draw_model(look, model, pose);
 }
 
 fn shot_rect(shot: Shot) -> Rect {
@@ -3424,6 +2581,15 @@ fn formation_start_x() -> f32 {
     let formation_width = (config::ALIEN_COLS - 1) as f32 * config::ALIEN_SPACING_X;
     config::ALIEN_START_X
         + (config::WINDOW_WIDTH * 0.5 - (config::ALIEN_START_X + formation_width * 0.5))
+}
+
+fn alien_kind(row: usize) -> Kind {
+    match row {
+        0 => Kind::Warden,
+        1 => Kind::Raptor,
+        2 => Kind::Medusa,
+        _ => Kind::Drone,
+    }
 }
 
 fn alien_color(row: usize) -> Color {
@@ -3673,6 +2839,28 @@ fn profiles_path() -> Option<PathBuf> {
             })?;
         Some(base.join("neon-invaders").join("profiles.txt"))
     }
+}
+
+fn look_path() -> Option<PathBuf> {
+    profiles_path().map(|path| path.with_file_name("look.txt"))
+}
+
+fn load_look() -> Look {
+    let saved = look_path().and_then(|path| fs::read_to_string(path).ok());
+    Look::ALL
+        .into_iter()
+        .find(|look| saved.as_deref().is_some_and(|s| s.trim() == look.name()))
+        .unwrap_or(Look::Smooth)
+}
+
+fn save_look(look: Look) {
+    let Some(path) = look_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(path, look.name());
 }
 
 fn load_profiles() -> Vec<PlayerProfile> {

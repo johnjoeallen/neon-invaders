@@ -94,9 +94,9 @@ pub const PLAYER_SHOT_COLOR: Color = Color::from_rgba(98, 247, 255, 255);
 pub const PLAYER_BOMB_COLOR: Color = Color::from_rgba(255, 214, 92, 255);
 
 pub const ALIEN_ROW_COLORS: [Color; ALIEN_ROWS] = [
-    Color::from_rgba(255, 226, 104, 255),
-    Color::from_rgba(255, 118, 88, 255),
-    Color::from_rgba(255, 76, 120, 255),
-    Color::from_rgba(115, 208, 255, 255),
-    Color::from_rgba(132, 255, 184, 255),
+    Color::from_rgba(255, 224, 48, 255),
+    Color::from_rgba(255, 48, 64, 255),
+    Color::from_rgba(178, 82, 255, 255),
+    Color::from_rgba(40, 208, 255, 255),
+    Color::from_rgba(58, 232, 130, 255),
 ];
