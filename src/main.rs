@@ -1,6 +1,7 @@
 mod audio;
 mod config;
 mod game;
+mod voxel;
 
 use game::GameApp;
 use macroquad::prelude::*;
