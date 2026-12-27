@@ -11,8 +11,8 @@ Neon Invaders is a modernized Space Invaders-style arcade shooter written in Rus
 - Alien return fire that grows more intense as the formation thins out
 - Destructible bunkers that degrade visibly and change the battle flow
 - Score, lives, wave progression, local player profiles, and persistent high scores
-- Original Galaxian-style insect aliens and fighter, built as 3D voxel models that flap, turn and roll into their dives
-- Depth starfield, perspective floor grid and extruded 3D bunkers, all generated in code with no external art assets
+- Original Galaxian-style aliens and fighter, built as smooth, glossy 3D models that flap, turn and roll into their dives
+- Depth starfield, perspective floor grid and rounded 3D bunkers, all generated in code with no external art assets
 - Linux-native development flow with Windows cross-compilation support from Linux
 
 ## Build And Run On Linux

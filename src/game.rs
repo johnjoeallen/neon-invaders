@@ -1,13 +1,13 @@
 use crate::audio::SoundBank;
 use crate::config;
-use crate::voxel::{self, Pose, Scene};
+use crate::solid::{self, Pose, Scene};
 use macroquad::prelude::*;
 use std::f32::consts::PI;
 use std::fs;
 use std::path::PathBuf;
 use std::process;
 
-const ALIEN_VOXEL: f32 = 4.8;
+const ALIEN_UNIT: f32 = 4.8;
 const STAR_APPROACH_RATE: f32 = 6.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -176,7 +176,14 @@ impl GameApp {
             pass_count: 0,
             dive_timer: config::ALIEN_DIVE_BASE_INTERVAL,
             sounds: SoundBank::load().await,
-            render_target: render_target(config::WINDOW_WIDTH as u32, config::WINDOW_HEIGHT as u32),
+            render_target: render_target_ex(
+                config::WINDOW_WIDTH as u32,
+                config::WINDOW_HEIGHT as u32,
+                RenderTargetParams {
+                    sample_count: 4,
+                    depth: false,
+                },
+            ),
         };
         app.render_target.texture.set_filter(FilterMode::Linear);
         if app.profiles.is_empty() {
@@ -958,8 +965,8 @@ impl GameApp {
         );
         for i in 0..self.lives {
             let x = ox + config::WINDOW_WIDTH - 184.0 + i as f32 * 36.0;
-            voxel::draw_model(
-                &voxel::FIGHTER,
+            solid::draw_model(
+                &solid::FIGHTER,
                 Pose {
                     yaw: (get_time() as f32 * 2.0 + i as f32 * 0.6).sin() * 0.7,
                     ..Pose::new(vec2(x, lives_y - 6.0), 2.2)
@@ -1410,8 +1417,8 @@ impl GameApp {
             vec2(center.x, center.y + 30.0 + flame),
             Color::from_rgba(255, 150, 60, 210),
         );
-        voxel::draw_model(
-            &voxel::FIGHTER,
+        solid::draw_model(
+            &solid::FIGHTER,
             Pose {
                 yaw: steer * 0.5 + (time * 1.3).sin() * 0.14,
                 pitch: -0.2,
@@ -1470,7 +1477,7 @@ impl GameApp {
             pitch: -0.22 + (phase * 0.7).cos() * 0.1,
             flap: beat,
             flash: fire_flash * 0.45,
-            ..Pose::new(self.alien_rect(alien).center() + offset, ALIEN_VOXEL)
+            ..Pose::new(self.alien_rect(alien).center() + offset, ALIEN_UNIT)
         };
 
         if alien.diving {
@@ -1484,7 +1491,7 @@ impl GameApp {
             pose.roll = side * heading.abs() * turn;
             pose.yaw = (age * 6.0).sin() * 0.7;
             pose.flap = (age * 18.0).sin() * 0.7;
-            pose.voxel = ALIEN_VOXEL * (1.0 + (age.min(1.2) / 1.2 * PI).sin() * 0.35);
+            pose.unit = ALIEN_UNIT * (1.0 + (age.min(1.2) / 1.2 * PI).sin() * 0.35);
         }
 
         let color = alien_color(alien.row);
@@ -1494,7 +1501,7 @@ impl GameApp {
             44.0,
             Color::new(color.r, color.g, color.b, 0.025 + fire_flash * 0.2),
         );
-        voxel::draw_model(alien_model(alien.row), pose);
+        solid::draw_model(alien_model(alien.row), pose);
     }
 
     fn draw_title_parade(&self, offset: Vec2) {
@@ -1509,7 +1516,7 @@ impl GameApp {
         .enumerate()
         {
             let center = vec2(x, y) + offset;
-            voxel::draw_model(
+            solid::draw_model(
                 alien_model(row),
                 Pose {
                     yaw: (time * 0.9 + i as f32 * 1.3).sin() * 0.95,
@@ -2364,7 +2371,7 @@ impl Bunker {
                     config::BUNKER_CELL - 1.5 - inset,
                     config::BUNKER_CELL - 1.5 - inset,
                 );
-                scene.block(rect, hp as f32 * 14.0, color);
+                scene.block(rect, hp as f32 * 10.0, color);
             }
         }
         scene.draw();
@@ -2478,7 +2485,7 @@ fn draw_shot(shot: Shot, offset: Vec2) {
     let spin = get_time() as f32 * 9.0 + shot.pos.y * 0.01;
     let (model, pose, color) = match shot.kind {
         ShotKind::Bolt if shot.from_player => (
-            &voxel::MISSILE,
+            &solid::MISSILE,
             Pose {
                 yaw: spin,
                 ..Pose::new(pos, 4.2)
@@ -2486,7 +2493,7 @@ fn draw_shot(shot: Shot, offset: Vec2) {
             config::PLAYER_SHOT_COLOR,
         ),
         ShotKind::Bolt => (
-            &voxel::STINGER,
+            &solid::STINGER,
             Pose {
                 yaw: spin,
                 roll: (-shot.vel.x).atan2(shot.vel.y),
@@ -2495,7 +2502,7 @@ fn draw_shot(shot: Shot, offset: Vec2) {
             config::ENEMY_SHOT_COLOR,
         ),
         ShotKind::EnemyBomb => (
-            &voxel::ORB,
+            &solid::ORB,
             Pose {
                 yaw: spin * 0.7,
                 pitch: spin * 0.5,
@@ -2504,7 +2511,7 @@ fn draw_shot(shot: Shot, offset: Vec2) {
             config::ACCENT_B,
         ),
         ShotKind::PlayerBomb => (
-            &voxel::ORB,
+            &solid::ORB,
             Pose {
                 yaw: spin,
                 roll: spin * 0.4,
@@ -2528,7 +2535,7 @@ fn draw_shot(shot: Shot, offset: Vec2) {
         shot.size.x * 2.2,
         Color::new(color.r, color.g, color.b, 0.16),
     );
-    voxel::draw_model(model, pose);
+    solid::draw_model(model, pose);
 }
 
 fn shot_rect(shot: Shot) -> Rect {
@@ -2554,12 +2561,12 @@ fn formation_start_x() -> f32 {
         + (config::WINDOW_WIDTH * 0.5 - (config::ALIEN_START_X + formation_width * 0.5))
 }
 
-fn alien_model(row: usize) -> &'static voxel::Model {
+fn alien_model(row: usize) -> &'static solid::Model {
     match row {
-        0 => &voxel::WARDEN,
-        1 => &voxel::RAPTOR,
-        2 => &voxel::WASP,
-        _ => &voxel::DRONE,
+        0 => &solid::WARDEN,
+        1 => &solid::RAPTOR,
+        2 => &solid::MEDUSA,
+        _ => &solid::DRONE,
     }
 }
 

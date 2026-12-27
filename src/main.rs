@@ -1,19 +1,27 @@
 mod audio;
 mod config;
 mod game;
-mod voxel;
+mod solid;
 
 use game::GameApp;
 use macroquad::prelude::*;
 
-fn window_conf() -> Conf {
-    Conf {
+fn window_conf() -> macroquad::conf::Conf {
+    let window = Conf {
         window_title: "Neon Invaders".to_owned(),
         window_width: config::WINDOW_WIDTH as i32,
         window_height: config::WINDOW_HEIGHT as i32,
         high_dpi: true,
         sample_count: 4,
         window_resizable: true,
+        ..Default::default()
+    };
+    // Every draw call into the anti-aliased frame costs a full-screen resolve,
+    // so let the 3D models share a few large ones.
+    macroquad::conf::Conf {
+        miniquad_conf: window,
+        draw_call_vertex_capacity: solid::MAX_BATCH_INDICES,
+        draw_call_index_capacity: solid::MAX_BATCH_INDICES,
         ..Default::default()
     }
 }
