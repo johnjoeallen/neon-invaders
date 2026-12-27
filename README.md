@@ -97,6 +97,7 @@ See [score-server/README.md](score-server/README.md) for setup and API examples.
 - `Esc`: quit from title, pause in-game, return to title from pause / game over
 - `Space` or `Enter`: start / restart from menus
 - `N`: add a new player on the title screen
+- `F11`: toggle full screen
 - `V`: switch the look on the title screen (Galaxian Blocks, Neon Tubes, Smooth 3D); the choice is remembered
 - `Up` / `Down`: select an existing player on the title screen
 

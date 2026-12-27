@@ -32,7 +32,17 @@ fn window_conf() -> macroquad::conf::Conf {
 async fn main() {
     let mut app = GameApp::new().await;
 
+    let mut fullscreen = false;
+
     loop {
+        if is_key_pressed(KeyCode::F11) {
+            fullscreen = !fullscreen;
+            set_fullscreen(fullscreen);
+            if !fullscreen {
+                request_new_screen_size(config::WINDOW_WIDTH, config::WINDOW_HEIGHT);
+            }
+        }
+
         let dt = get_frame_time().min(1.0 / 30.0);
         app.update(dt);
         app.draw();
