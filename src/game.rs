@@ -1,6 +1,6 @@
 use crate::audio::SoundBank;
 use crate::config;
-use crate::solid::{self, Pose, Scene};
+use crate::look::{self, Kind, Look, Pose, Scene};
 use macroquad::prelude::*;
 use std::f32::consts::PI;
 use std::fs;
@@ -128,6 +128,7 @@ pub struct GameApp {
     dive_timer: f32,
     sounds: Option<SoundBank>,
     render_target: RenderTarget,
+    look: Look,
 }
 
 impl GameApp {
@@ -176,6 +177,7 @@ impl GameApp {
             pass_count: 0,
             dive_timer: config::ALIEN_DIVE_BASE_INTERVAL,
             sounds: SoundBank::load().await,
+            look: load_look(),
             render_target: render_target_ex(
                 config::WINDOW_WIDTH as u32,
                 config::WINDOW_HEIGHT as u32,
@@ -275,6 +277,10 @@ impl GameApp {
             process::exit(0);
         }
         self.idle_aliens(dt);
+        if !self.entering_name && is_key_pressed(KeyCode::V) {
+            self.look = self.look.next();
+            save_look(self.look);
+        }
         if self.entering_name {
             while let Some(ch) = get_char_pressed() {
                 if (ch.is_ascii_alphanumeric() || ch == ' ' || ch == '-' || ch == '_')
@@ -697,7 +703,7 @@ impl GameApp {
         );
 
         for bunker in &self.bunkers {
-            bunker.draw(offset);
+            bunker.draw(self.look, offset);
         }
 
         for alien in &self.aliens {
@@ -707,7 +713,7 @@ impl GameApp {
         }
 
         for shot in &self.shots {
-            draw_shot(*shot, offset);
+            draw_shot(self.look, *shot, offset);
         }
 
         self.draw_player(offset);
@@ -965,8 +971,9 @@ impl GameApp {
         );
         for i in 0..self.lives {
             let x = ox + config::WINDOW_WIDTH - 184.0 + i as f32 * 36.0;
-            solid::draw_model(
-                &solid::FIGHTER,
+            look::draw_model(
+                self.look,
+                Kind::Fighter,
                 Pose {
                     yaw: (get_time() as f32 * 2.0 + i as f32 * 0.6).sin() * 0.7,
                     ..Pose::new(vec2(x, lives_y - 6.0), 2.2)
@@ -1081,7 +1088,10 @@ impl GameApp {
                         );
                     }
                     arcade_text_centered(
-                        "Up/Down: Select Pilot    N: New Pilot",
+                        &format!(
+                            "Up/Down: Select Pilot    N: New Pilot    V: Look ({})",
+                            self.look.name()
+                        ),
                         ox + config::WINDOW_WIDTH * 0.5,
                         oy + 670.0,
                         20.0,
@@ -1417,8 +1427,9 @@ impl GameApp {
             vec2(center.x, center.y + 30.0 + flame),
             Color::from_rgba(255, 150, 60, 210),
         );
-        solid::draw_model(
-            &solid::FIGHTER,
+        look::draw_model(
+            self.look,
+            Kind::Fighter,
             Pose {
                 yaw: steer * 0.5 + (time * 1.3).sin() * 0.14,
                 pitch: -0.2,
@@ -1501,7 +1512,7 @@ impl GameApp {
             44.0,
             Color::new(color.r, color.g, color.b, 0.025 + fire_flash * 0.2),
         );
-        solid::draw_model(alien_model(alien.row), pose);
+        look::draw_model(self.look, alien_kind(alien.row), pose);
     }
 
     fn draw_title_parade(&self, offset: Vec2) {
@@ -1516,8 +1527,9 @@ impl GameApp {
         .enumerate()
         {
             let center = vec2(x, y) + offset;
-            solid::draw_model(
-                alien_model(row),
+            look::draw_model(
+                self.look,
+                alien_kind(row),
                 Pose {
                     yaw: (time * 0.9 + i as f32 * 1.3).sin() * 0.95,
                     pitch: -0.2,
@@ -2350,8 +2362,8 @@ impl Bunker {
         false
     }
 
-    fn draw(&self, offset: Vec2) {
-        let mut scene = Scene::default();
+    fn draw(&self, look: Look, offset: Vec2) {
+        let mut scene = Scene::new(look);
         for row in 0..config::BUNKER_GRID_H {
             for col in 0..config::BUNKER_GRID_W {
                 let hp = self.cells[row][col];
@@ -2365,13 +2377,23 @@ impl Bunker {
                 };
                 // Damaged cells shrink and sink away from the camera.
                 let inset = (3 - hp) as f32 * 1.2;
-                let rect = Rect::new(
+                let mut rect = Rect::new(
                     self.origin.x + col as f32 * config::BUNKER_CELL + offset.x + inset * 0.5,
                     self.origin.y + row as f32 * config::BUNKER_CELL + offset.y + inset * 0.5,
                     config::BUNKER_CELL - 1.5 - inset,
                     config::BUNKER_CELL - 1.5 - inset,
                 );
-                scene.block(rect, hp as f32 * 10.0, color);
+                // Neon cells at the same strength share one upright tube.
+                let joins = [
+                    row > 0 && self.cells[row - 1][col] == hp,
+                    row + 1 < config::BUNKER_GRID_H && self.cells[row + 1][col] == hp,
+                ];
+                if look == Look::Neon {
+                    rect.y -= inset * 0.5;
+                    rect.h = config::BUNKER_CELL;
+                }
+                let layer = if look == Look::Smooth { 10.0 } else { 14.0 };
+                scene.block(rect, hp as f32 * layer, color, joins);
             }
         }
         scene.draw();
@@ -2480,12 +2502,12 @@ fn draw_floor_grid(offset: Vec2) {
     }
 }
 
-fn draw_shot(shot: Shot, offset: Vec2) {
+fn draw_shot(look: Look, shot: Shot, offset: Vec2) {
     let pos = shot.pos + offset;
     let spin = get_time() as f32 * 9.0 + shot.pos.y * 0.01;
     let (model, pose, color) = match shot.kind {
         ShotKind::Bolt if shot.from_player => (
-            &solid::MISSILE,
+            Kind::Missile,
             Pose {
                 yaw: spin,
                 ..Pose::new(pos, 4.2)
@@ -2493,7 +2515,7 @@ fn draw_shot(shot: Shot, offset: Vec2) {
             config::PLAYER_SHOT_COLOR,
         ),
         ShotKind::Bolt => (
-            &solid::STINGER,
+            Kind::Stinger,
             Pose {
                 yaw: spin,
                 roll: (-shot.vel.x).atan2(shot.vel.y),
@@ -2502,7 +2524,7 @@ fn draw_shot(shot: Shot, offset: Vec2) {
             config::ENEMY_SHOT_COLOR,
         ),
         ShotKind::EnemyBomb => (
-            &solid::ORB,
+            Kind::Orb,
             Pose {
                 yaw: spin * 0.7,
                 pitch: spin * 0.5,
@@ -2511,7 +2533,7 @@ fn draw_shot(shot: Shot, offset: Vec2) {
             config::ACCENT_B,
         ),
         ShotKind::PlayerBomb => (
-            &solid::ORB,
+            Kind::Orb,
             Pose {
                 yaw: spin,
                 roll: spin * 0.4,
@@ -2535,7 +2557,7 @@ fn draw_shot(shot: Shot, offset: Vec2) {
         shot.size.x * 2.2,
         Color::new(color.r, color.g, color.b, 0.16),
     );
-    solid::draw_model(model, pose);
+    look::draw_model(look, model, pose);
 }
 
 fn shot_rect(shot: Shot) -> Rect {
@@ -2561,12 +2583,12 @@ fn formation_start_x() -> f32 {
         + (config::WINDOW_WIDTH * 0.5 - (config::ALIEN_START_X + formation_width * 0.5))
 }
 
-fn alien_model(row: usize) -> &'static solid::Model {
+fn alien_kind(row: usize) -> Kind {
     match row {
-        0 => &solid::WARDEN,
-        1 => &solid::RAPTOR,
-        2 => &solid::MEDUSA,
-        _ => &solid::DRONE,
+        0 => Kind::Warden,
+        1 => Kind::Raptor,
+        2 => Kind::Medusa,
+        _ => Kind::Drone,
     }
 }
 
@@ -2817,6 +2839,28 @@ fn profiles_path() -> Option<PathBuf> {
             })?;
         Some(base.join("neon-invaders").join("profiles.txt"))
     }
+}
+
+fn look_path() -> Option<PathBuf> {
+    profiles_path().map(|path| path.with_file_name("look.txt"))
+}
+
+fn load_look() -> Look {
+    let saved = look_path().and_then(|path| fs::read_to_string(path).ok());
+    Look::ALL
+        .into_iter()
+        .find(|look| saved.as_deref().is_some_and(|s| s.trim() == look.name()))
+        .unwrap_or(Look::Smooth)
+}
+
+fn save_look(look: Look) {
+    let Some(path) = look_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(path, look.name());
 }
 
 fn load_profiles() -> Vec<PlayerProfile> {

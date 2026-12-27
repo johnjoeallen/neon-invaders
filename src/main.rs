@@ -1,7 +1,9 @@
 mod audio;
 mod config;
 mod game;
+mod look;
 mod solid;
+mod voxel;
 
 use game::GameApp;
 use macroquad::prelude::*;

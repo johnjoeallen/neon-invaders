@@ -6,6 +6,7 @@
 //! the viewer.
 
 use crate::config;
+use crate::look::{Kind, Pose};
 use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
 use std::sync::LazyLock;
@@ -45,38 +46,6 @@ struct Part {
 #[derive(Default)]
 pub struct Model {
     parts: Vec<Part>,
-}
-
-/// How a model is placed and posed.
-#[derive(Clone, Copy)]
-pub struct Pose {
-    pub center: Vec2,
-    /// Size of one model unit in screen pixels.
-    pub unit: f32,
-    /// Turn about the vertical axis.
-    pub yaw: f32,
-    /// Tip about the horizontal axis.
-    pub pitch: f32,
-    /// Spin in the plane of the screen.
-    pub roll: f32,
-    /// Wing beat: folds the wings towards or away from the camera.
-    pub flap: f32,
-    /// Blend towards white, for hit and fire flashes.
-    pub flash: f32,
-}
-
-impl Pose {
-    pub fn new(center: Vec2, unit: f32) -> Self {
-        Self {
-            center,
-            unit,
-            yaw: 0.0,
-            pitch: 0.0,
-            roll: 0.0,
-            flap: 0.0,
-            flash: 0.0,
-        }
-    }
 }
 
 fn rgb(r: u8, g: u8, b: u8) -> Color {
@@ -292,7 +261,7 @@ impl Model {
 }
 
 /// Armoured overlord: horned crown, one great eye and scythe wings.
-pub static WARDEN: LazyLock<Model> = LazyLock::new(|| {
+static WARDEN: LazyLock<Model> = LazyLock::new(|| {
     let mut m = Model::default();
     let blade = [
         (1.2, -0.6),
@@ -338,7 +307,7 @@ pub static WARDEN: LazyLock<Model> = LazyLock::new(|| {
 });
 
 /// Predator: bat-like blades, a visor slit and hooked pincers.
-pub static RAPTOR: LazyLock<Model> = LazyLock::new(|| {
+static RAPTOR: LazyLock<Model> = LazyLock::new(|| {
     let mut m = Model::default();
     let wing = [
         (0.8, -1.4),
@@ -386,7 +355,7 @@ pub static RAPTOR: LazyLock<Model> = LazyLock::new(|| {
 });
 
 /// Psychic drifter: swollen brain dome, three eyes and trailing tentacles.
-pub static MEDUSA: LazyLock<Model> = LazyLock::new(|| {
+static MEDUSA: LazyLock<Model> = LazyLock::new(|| {
     let mut m = Model::default();
     let fin = [
         (2.0, -2.6),
@@ -433,7 +402,7 @@ pub static MEDUSA: LazyLock<Model> = LazyLock::new(|| {
 });
 
 /// Foot soldier: a saucer-shaped crab with claws and a glowing core.
-pub static DRONE: LazyLock<Model> = LazyLock::new(|| {
+static DRONE: LazyLock<Model> = LazyLock::new(|| {
     let mut m = Model::default();
     let fin = [
         (1.6, -0.6),
@@ -483,7 +452,7 @@ pub static DRONE: LazyLock<Model> = LazyLock::new(|| {
     m
 });
 
-pub static FIGHTER: LazyLock<Model> = LazyLock::new(|| {
+static FIGHTER: LazyLock<Model> = LazyLock::new(|| {
     let mut m = Model::default();
     let main_wing = [
         (0.8, -0.8),
@@ -530,7 +499,7 @@ pub static FIGHTER: LazyLock<Model> = LazyLock::new(|| {
     m
 });
 
-pub static MISSILE: LazyLock<Model> = LazyLock::new(|| {
+static MISSILE: LazyLock<Model> = LazyLock::new(|| {
     let mut m = Model::default();
     m.blob(
         Vec3::ZERO,
@@ -552,7 +521,7 @@ pub static MISSILE: LazyLock<Model> = LazyLock::new(|| {
     m
 });
 
-pub static STINGER: LazyLock<Model> = LazyLock::new(|| {
+static STINGER: LazyLock<Model> = LazyLock::new(|| {
     let mut m = Model::default();
     m.blob(
         Vec3::ZERO,
@@ -566,13 +535,26 @@ pub static STINGER: LazyLock<Model> = LazyLock::new(|| {
     m
 });
 
-pub static ORB: LazyLock<Model> = LazyLock::new(|| {
+static ORB: LazyLock<Model> = LazyLock::new(|| {
     let mut m = Model::default();
     m.blob(Vec3::ZERO, Vec3::splat(2.2), 0.0, 1.0, (16, 12), 1.0, |t| {
         if t.abs() < 0.2 { white() } else { gold() }
     });
     m
 });
+
+pub fn model(kind: Kind) -> &'static Model {
+    match kind {
+        Kind::Warden => &WARDEN,
+        Kind::Raptor => &RAPTOR,
+        Kind::Medusa => &MEDUSA,
+        Kind::Drone => &DRONE,
+        Kind::Fighter => &FIGHTER,
+        Kind::Missile => &MISSILE,
+        Kind::Stinger => &STINGER,
+        Kind::Orb => &ORB,
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Corner {
@@ -731,11 +713,4 @@ impl Scene {
             draw_mesh(&mesh);
         }
     }
-}
-
-/// Draws a single model on its own.
-pub fn draw_model(model: &Model, pose: Pose) {
-    let mut scene = Scene::default();
-    scene.model(model, pose);
-    scene.draw();
 }
